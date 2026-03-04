@@ -1,0 +1,1346 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>SAFELAB AR — K3 Laboratorium DPIB</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --danger: #ff2d2d;
+    --warning: #ffb800;
+    --safe: #00e5a0;
+    --info: #00b4ff;
+    --dark: #040d1a;
+    --panel: rgba(4,20,44,0.92);
+    --border: rgba(0,180,255,0.3);
+    --glow: 0 0 20px rgba(0,180,255,0.4);
+    --font-hud: 'Rajdhani', sans-serif;
+    --font-mono: 'Share Tech Mono', monospace;
+    --font-body: 'Exo 2', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--dark);
+    font-family: var(--font-body);
+    color: #e0f0ff;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    cursor: crosshair;
+  }
+
+  /* ===== CAMERA FEED SIMULATION ===== */
+  #camera-bg {
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse at 30% 40%, rgba(0,30,60,0.9) 0%, transparent 60%),
+      radial-gradient(ellipse at 70% 60%, rgba(0,15,40,0.8) 0%, transparent 50%),
+      linear-gradient(160deg, #0a1628 0%, #061020 40%, #0d1f3c 100%);
+    z-index: 0;
+  }
+
+  /* Lab room grid overlay */
+  #lab-grid {
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,150,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,150,255,0.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    z-index: 1;
+    animation: gridPulse 4s ease-in-out infinite;
+  }
+
+  @keyframes gridPulse {
+    0%,100% { opacity: 0.6; }
+    50% { opacity: 1; }
+  }
+
+  /* Scan line effect */
+  #scanlines {
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    z-index: 2;
+    pointer-events: none;
+  }
+
+  /* ===== HUD FRAME ===== */
+  #hud-frame {
+    position: fixed; inset: 0;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .corner {
+    position: absolute;
+    width: 40px; height: 40px;
+    border-color: var(--info);
+    border-style: solid;
+    opacity: 0.7;
+  }
+  .corner.tl { top: 20px; left: 20px; border-width: 2px 0 0 2px; }
+  .corner.tr { top: 20px; right: 20px; border-width: 2px 2px 0 0; }
+  .corner.bl { bottom: 20px; left: 20px; border-width: 0 0 2px 2px; }
+  .corner.br { bottom: 20px; right: 20px; border-width: 0 2px 2px 0; }
+
+  /* ===== MAIN SCENE (3D lab simulation) ===== */
+  #scene {
+    position: fixed; inset: 0;
+    z-index: 3;
+    perspective: 800px;
+  }
+
+  /* Lab desk simulation */
+  #lab-desk {
+    position: absolute;
+    bottom: 18%;
+    left: 50%;
+    transform: translateX(-50%) rotateX(20deg);
+    width: 88%;
+    height: 180px;
+    background: linear-gradient(180deg, #1a2a40 0%, #0f1e30 100%);
+    border: 1px solid rgba(0,150,255,0.15);
+    border-radius: 4px;
+    box-shadow: 0 40px 80px rgba(0,0,0,0.8), inset 0 1px 0 rgba(255,255,255,0.05);
+  }
+
+  /* Computer units on desk */
+  .computer-unit {
+    position: absolute;
+    bottom: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+    transition: transform 0.3s;
+  }
+  .computer-unit:hover { transform: scale(1.05) translateY(-4px); }
+
+  .monitor {
+    width: 80px; height: 55px;
+    background: linear-gradient(135deg, #1a2535 0%, #0d1825 100%);
+    border: 2px solid #2a3a55;
+    border-radius: 3px;
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 7px;
+    color: var(--safe);
+    overflow: hidden;
+  }
+  .monitor.danger-unit {
+    border-color: var(--danger);
+    box-shadow: 0 0 15px rgba(255,45,45,0.4);
+  }
+  .monitor.warning-unit {
+    border-color: var(--warning);
+    box-shadow: 0 0 12px rgba(255,184,0,0.3);
+  }
+
+  .monitor-screen {
+    width: 90%; height: 85%;
+    background: linear-gradient(135deg, #0a1520, #05101a);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .monitor-stand {
+    width: 20px; height: 10px;
+    background: #1a2535;
+    clip-path: polygon(20% 0%, 80% 0%, 100% 100%, 0% 100%);
+  }
+  .monitor-base {
+    width: 40px; height: 4px;
+    background: #1a2535;
+    border-radius: 2px;
+    margin-top: -1px;
+  }
+
+  .cpu-box {
+    width: 30px; height: 50px;
+    background: linear-gradient(90deg, #1a2535, #0d1825);
+    border: 1px solid #2a3a55;
+    border-radius: 2px;
+    position: absolute;
+    right: -38px;
+    bottom: 10px;
+    display: flex; flex-direction: column;
+    align-items: center;
+    justify-content: space-around;
+    padding: 4px;
+  }
+
+  .cpu-led {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--safe);
+    box-shadow: 0 0 6px var(--safe);
+    animation: blink 2s ease-in-out infinite;
+  }
+  .cpu-led.danger { background: var(--danger); box-shadow: 0 0 8px var(--danger); animation: blinkFast 0.5s ease-in-out infinite; }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  @keyframes blinkFast { 0%,100%{opacity:1} 50%{opacity:0} }
+
+  /* Power strip - the hazard zone */
+  #power-strip {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 70%;
+    height: 18px;
+    background: linear-gradient(90deg, #1e2d40, #162030, #1e2d40);
+    border: 1px solid var(--danger);
+    border-radius: 3px;
+    display: flex; align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    box-shadow: 0 0 20px rgba(255,45,45,0.3);
+    cursor: pointer;
+  }
+
+  .socket {
+    width: 12px; height: 10px;
+    background: #0a1020;
+    border-radius: 2px;
+    border: 1px solid rgba(255,45,45,0.5);
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+    gap: 2px;
+  }
+  .socket-hole {
+    width: 2px; height: 5px;
+    background: #000;
+    border-radius: 1px;
+  }
+
+  .overload-label {
+    position: absolute;
+    top: -22px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: var(--danger);
+    white-space: nowrap;
+    animation: flash 1s ease-in-out infinite;
+  }
+
+  @keyframes flash { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* Exposed wire hazard */
+  #exposed-wire {
+    position: absolute;
+    bottom: 26px;
+    left: 25%;
+    cursor: pointer;
+  }
+
+  .wire-path {
+    width: 60px; height: 4px;
+    background: linear-gradient(90deg, #888, var(--danger) 60%, #888);
+    border-radius: 2px;
+    position: relative;
+    box-shadow: 0 0 10px rgba(255,45,45,0.6);
+  }
+  .wire-path::after {
+    content: '⚡';
+    position: absolute;
+    top: -14px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 12px;
+    animation: zapAnim 0.8s ease-in-out infinite;
+  }
+
+  @keyframes zapAnim {
+    0%,100%{opacity:1;transform:translateX(-50%) scale(1)}
+    50%{opacity:0.5;transform:translateX(-50%) scale(0.8)}
+  }
+
+  /* ===== AR DETECTION MARKERS ===== */
+  .ar-marker {
+    position: absolute;
+    border: 2px solid;
+    border-radius: 4px;
+    animation: markerPulse 2s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  .ar-marker.danger { border-color: var(--danger); box-shadow: 0 0 20px rgba(255,45,45,0.5); }
+  .ar-marker.warning { border-color: var(--warning); box-shadow: 0 0 15px rgba(255,184,0,0.4); }
+  .ar-marker.safe { border-color: var(--safe); box-shadow: 0 0 15px rgba(0,229,160,0.4); }
+
+  @keyframes markerPulse {
+    0%,100%{opacity:1} 50%{opacity:0.5}
+  }
+
+  .marker-corner {
+    position: absolute;
+    width: 10px; height: 10px;
+    border-style: solid;
+  }
+  .mc-tl { top:-2px; left:-2px; border-width: 3px 0 0 3px; }
+  .mc-tr { top:-2px; right:-2px; border-width: 3px 3px 0 0; }
+  .mc-bl { bottom:-2px; left:-2px; border-width: 0 0 3px 3px; }
+  .mc-br { bottom:-2px; right:-2px; border-width: 0 3px 3px 0; }
+
+  /* ===== INFO PANELS ===== */
+  #info-panel {
+    position: fixed;
+    top: 50%;
+    right: 20px;
+    transform: translateY(-50%);
+    width: 300px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    backdrop-filter: blur(12px);
+    z-index: 50;
+    overflow: hidden;
+    transition: all 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+    box-shadow: var(--glow), -4px 0 30px rgba(0,0,0,0.5);
+    display: none;
+  }
+
+  #info-panel.visible { display: block; animation: slideIn 0.4s cubic-bezier(0.23,1,0.32,1); }
+
+  @keyframes slideIn {
+    from { opacity:0; transform: translateY(-50%) translateX(20px); }
+    to { opacity:1; transform: translateY(-50%) translateX(0); }
+  }
+
+  .panel-header {
+    padding: 14px 16px;
+    display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .panel-header.danger { background: rgba(255,45,45,0.15); border-bottom-color: rgba(255,45,45,0.3); }
+  .panel-header.warning { background: rgba(255,184,0,0.12); border-bottom-color: rgba(255,184,0,0.3); }
+  .panel-header.safe { background: rgba(0,229,160,0.12); border-bottom-color: rgba(0,229,160,0.3); }
+
+  .risk-badge {
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .risk-badge.danger { background: rgba(255,45,45,0.2); color: var(--danger); border: 1px solid var(--danger); }
+  .risk-badge.warning { background: rgba(255,184,0,0.15); color: var(--warning); border: 1px solid var(--warning); }
+  .risk-badge.safe { background: rgba(0,229,160,0.15); color: var(--safe); border: 1px solid var(--safe); }
+
+  .panel-title {
+    font-family: var(--font-hud);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    flex: 1;
+  }
+
+  .panel-body { padding: 14px 16px; }
+
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+    gap: 10px;
+  }
+  .info-row:last-child { border-bottom: none; }
+  .info-label {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: rgba(200,220,255,0.5);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    flex-shrink: 0;
+  }
+  .info-value {
+    font-family: var(--font-body);
+    font-size: 12px;
+    color: #c8dcff;
+    text-align: right;
+    line-height: 1.4;
+  }
+
+  /* Risk matrix mini */
+  .risk-matrix {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 2px;
+    margin: 12px 0;
+  }
+  .rm-cell {
+    height: 18px;
+    border-radius: 2px;
+    background: rgba(255,255,255,0.05);
+    transition: all 0.3s;
+  }
+  .rm-cell.low { background: rgba(0,229,160,0.3); }
+  .rm-cell.medium { background: rgba(255,184,0,0.35); }
+  .rm-cell.high { background: rgba(255,100,0,0.4); }
+  .rm-cell.extreme { background: rgba(255,45,45,0.5); }
+  .rm-cell.active { box-shadow: 0 0 8px rgba(255,255,255,0.8); transform: scale(1.15); border: 1px solid white; }
+
+  .matrix-labels {
+    display: flex; justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: rgba(200,220,255,0.4);
+    margin-bottom: 3px;
+  }
+
+  /* Control measures */
+  .controls-list { margin-top: 10px; }
+  .control-item {
+    display: flex; align-items: flex-start; gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+  }
+  .control-num {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--info);
+    padding: 2px 5px;
+    background: rgba(0,180,255,0.1);
+    border-radius: 3px;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .control-text {
+    font-size: 11px;
+    color: rgba(200,220,255,0.8);
+    line-height: 1.4;
+  }
+
+  #close-panel {
+    position: absolute;
+    top: 10px; right: 10px;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 50%;
+    width: 24px; height: 24px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    color: rgba(200,220,255,0.6);
+    font-size: 14px;
+    transition: all 0.2s;
+    z-index: 10;
+  }
+  #close-panel:hover { background: rgba(255,45,45,0.2); color: var(--danger); }
+
+  /* ===== TOP HUD ===== */
+  #top-hud {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 28px 12px;
+    background: linear-gradient(180deg, rgba(4,13,26,0.95) 0%, transparent 100%);
+  }
+
+  .app-logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--info), #0066cc);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+    box-shadow: 0 0 20px rgba(0,180,255,0.4);
+  }
+  .logo-text {
+    font-family: var(--font-hud);
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: #fff;
+  }
+  .logo-sub {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: var(--info);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  .hud-stats {
+    display: flex; gap: 16px;
+  }
+  .stat-box {
+    display: flex; flex-direction: column; align-items: center;
+    padding: 6px 14px;
+    background: rgba(4,20,44,0.8);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    min-width: 70px;
+  }
+  .stat-val {
+    font-family: var(--font-mono);
+    font-size: 20px;
+    font-weight: bold;
+    line-height: 1;
+  }
+  .stat-val.danger { color: var(--danger); text-shadow: 0 0 10px rgba(255,45,45,0.6); }
+  .stat-val.warning { color: var(--warning); text-shadow: 0 0 10px rgba(255,184,0,0.5); }
+  .stat-val.safe { color: var(--safe); text-shadow: 0 0 10px rgba(0,229,160,0.5); }
+  .stat-label {
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: rgba(200,220,255,0.4);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  .ar-status {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 14px;
+    background: rgba(0,229,160,0.08);
+    border: 1px solid rgba(0,229,160,0.3);
+    border-radius: 20px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--safe);
+    letter-spacing: 1px;
+  }
+  .ar-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--safe);
+    box-shadow: 0 0 8px var(--safe);
+    animation: blink 1.5s ease-in-out infinite;
+  }
+
+  /* ===== BOTTOM TOOLBAR ===== */
+  #bottom-toolbar {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    z-index: 40;
+    padding: 16px 28px 24px;
+    background: linear-gradient(0deg, rgba(4,13,26,0.98) 0%, transparent 100%);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .hazard-buttons {
+    display: flex; gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .hazard-btn {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 16px;
+    border-radius: 6px;
+    border: 1px solid;
+    cursor: pointer;
+    font-family: var(--font-hud);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    transition: all 0.25s;
+    background: transparent;
+    color: inherit;
+  }
+  .hazard-btn.danger { border-color: var(--danger); color: var(--danger); }
+  .hazard-btn.danger:hover, .hazard-btn.danger.active {
+    background: rgba(255,45,45,0.15);
+    box-shadow: 0 0 15px rgba(255,45,45,0.3);
+  }
+  .hazard-btn.warning { border-color: var(--warning); color: var(--warning); }
+  .hazard-btn.warning:hover, .hazard-btn.warning.active {
+    background: rgba(255,184,0,0.12);
+    box-shadow: 0 0 15px rgba(255,184,0,0.25);
+  }
+  .hazard-btn.info { border-color: var(--info); color: var(--info); }
+  .hazard-btn.info:hover, .hazard-btn.info.active {
+    background: rgba(0,180,255,0.12);
+    box-shadow: 0 0 15px rgba(0,180,255,0.25);
+  }
+  .btn-icon { font-size: 16px; }
+
+  .scan-btn {
+    padding: 10px 24px;
+    background: linear-gradient(135deg, var(--info), #0066cc);
+    border: none;
+    border-radius: 8px;
+    color: white;
+    font-family: var(--font-hud);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    cursor: pointer;
+    box-shadow: 0 0 20px rgba(0,180,255,0.4);
+    transition: all 0.3s;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .scan-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 30px rgba(0,180,255,0.6);
+  }
+  .scan-btn:active { transform: translateY(0); }
+
+  /* ===== SCAN ANIMATION ===== */
+  #scan-overlay {
+    position: fixed; inset: 0;
+    z-index: 30;
+    pointer-events: none;
+    display: none;
+  }
+  #scan-overlay.scanning { display: block; }
+
+  .scan-line {
+    position: absolute;
+    left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--info), var(--safe), var(--info), transparent);
+    box-shadow: 0 0 20px var(--info), 0 0 40px rgba(0,229,160,0.3);
+    animation: scanDown 1.5s ease-in-out forwards;
+    top: 0;
+  }
+
+  @keyframes scanDown {
+    from { top: 0; opacity: 1; }
+    to { top: 100%; opacity: 0.3; }
+  }
+
+  /* ===== FLOATING TOOLTIPS ===== */
+  .float-tip {
+    position: absolute;
+    background: rgba(4,20,44,0.9);
+    border: 1px solid;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+    pointer-events: none;
+    animation: floatUp 3s ease-in-out infinite;
+    backdrop-filter: blur(8px);
+  }
+  .float-tip.danger { border-color: rgba(255,45,45,0.5); color: var(--danger); }
+  .float-tip.warning { border-color: rgba(255,184,0,0.5); color: var(--warning); }
+
+  @keyframes floatUp {
+    0%,100%{transform:translateY(0);opacity:0.9}
+    50%{transform:translateY(-8px);opacity:1}
+  }
+
+  /* ===== PARTICLE EFFECTS ===== */
+  .spark {
+    position: absolute;
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: var(--danger);
+    box-shadow: 0 0 6px var(--danger);
+    pointer-events: none;
+    animation: sparkFly var(--dur) ease-out forwards;
+  }
+
+  @keyframes sparkFly {
+    0%{transform:translate(0,0) scale(1);opacity:1}
+    100%{transform:translate(var(--tx),var(--ty)) scale(0);opacity:0}
+  }
+
+  /* ===== REGULATION TICKER ===== */
+  #reg-ticker {
+    position: fixed;
+    bottom: 80px;
+    left: 0; right: 0;
+    z-index: 35;
+    overflow: hidden;
+    height: 26px;
+    background: rgba(0,30,60,0.7);
+    border-top: 1px solid rgba(0,180,255,0.15);
+    border-bottom: 1px solid rgba(0,180,255,0.15);
+    display: flex; align-items: center;
+  }
+
+  .ticker-label {
+    flex-shrink: 0;
+    padding: 0 12px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--info);
+    letter-spacing: 1px;
+    background: rgba(0,180,255,0.1);
+    height: 100%;
+    display: flex; align-items: center;
+    border-right: 1px solid rgba(0,180,255,0.2);
+  }
+
+  .ticker-content {
+    display: flex;
+    animation: tickerScroll 30s linear infinite;
+    gap: 60px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: rgba(200,220,255,0.5);
+    white-space: nowrap;
+  }
+  .ticker-item { color: rgba(200,220,255,0.6); }
+  .ticker-item span { color: var(--info); }
+
+  @keyframes tickerScroll {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  /* ===== INTRO SCREEN ===== */
+  #intro-screen {
+    position: fixed; inset: 0;
+    z-index: 100;
+    background: var(--dark);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    transition: opacity 0.8s, transform 0.8s;
+  }
+  #intro-screen.hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(1.05);
+  }
+
+  .intro-logo {
+    font-family: var(--font-hud);
+    font-size: 64px;
+    font-weight: 700;
+    letter-spacing: 8px;
+    color: #fff;
+    text-shadow: 0 0 40px rgba(0,180,255,0.6);
+    animation: logoPulse 2s ease-in-out infinite;
+  }
+  @keyframes logoPulse {
+    0%,100%{text-shadow:0 0 40px rgba(0,180,255,0.6)}
+    50%{text-shadow:0 0 80px rgba(0,180,255,0.9),0 0 120px rgba(0,229,160,0.3)}
+  }
+
+  .intro-sub {
+    font-family: var(--font-body);
+    font-size: 14px;
+    color: rgba(200,220,255,0.6);
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    text-align: center;
+    max-width: 400px;
+    line-height: 1.8;
+  }
+
+  .intro-ring {
+    width: 120px; height: 120px;
+    border: 2px solid rgba(0,180,255,0.3);
+    border-top-color: var(--info);
+    border-radius: 50%;
+    animation: spin 1.5s linear infinite;
+    position: relative;
+  }
+  .intro-ring::after {
+    content: '🛡️';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    animation: spin 1.5s linear infinite reverse;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .start-btn {
+    padding: 14px 40px;
+    background: linear-gradient(135deg, var(--info), #0055cc);
+    border: none;
+    border-radius: 10px;
+    color: white;
+    font-family: var(--font-hud);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    cursor: pointer;
+    box-shadow: 0 0 40px rgba(0,180,255,0.5);
+    transition: all 0.3s;
+    margin-top: 10px;
+  }
+  .start-btn:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 8px 50px rgba(0,180,255,0.7);
+  }
+
+  .intro-version {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: rgba(200,220,255,0.25);
+    letter-spacing: 2px;
+  }
+
+  /* ===== NOTIFICATION TOAST ===== */
+  #toast {
+    position: fixed;
+    top: 80px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-20px);
+    background: rgba(4,20,44,0.95);
+    border: 1px solid var(--info);
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--info);
+    letter-spacing: 1px;
+    z-index: 60;
+    opacity: 0;
+    transition: all 0.3s;
+    white-space: nowrap;
+    backdrop-filter: blur(10px);
+  }
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 768px) {
+    .hud-stats { display: none; }
+    #info-panel { width: calc(100vw - 30px); right: 15px; left: 15px; top: auto; bottom: 120px; transform: none; }
+    #info-panel.visible { animation: slideUp 0.4s cubic-bezier(0.23,1,0.32,1); }
+    @keyframes slideUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+    .hazard-buttons { gap: 6px; }
+    .hazard-btn { padding: 6px 10px; font-size: 11px; }
+    .intro-logo { font-size: 40px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ===== INTRO SCREEN ===== -->
+<div id="intro-screen">
+  <div class="intro-ring"></div>
+  <div class="intro-logo">SAFELAB</div>
+  <div class="intro-sub">
+    Augmented Reality K3<br>
+    Laboratorium Komputer DPIB<br>
+    <strong style="color:var(--info)">SMK Negeri Dander</strong>
+  </div>
+  <button class="start-btn" onclick="startAR()">⚡ MULAI AR SCAN</button>
+  <div class="intro-version">v1.0.0 · WebAR Demo · DPIB-K3 Research</div>
+</div>
+
+<!-- ===== BACKGROUND ===== -->
+<div id="camera-bg"></div>
+<div id="lab-grid"></div>
+<div id="scanlines"></div>
+
+<!-- ===== MAIN SCENE ===== -->
+<div id="scene">
+  <!-- Lab desk with computers -->
+  <div id="lab-desk">
+    <!-- Computer 1 - Safe -->
+    <div class="computer-unit" style="left:5%" onclick="showInfo('safe-pc')">
+      <div class="monitor" id="mon1">
+        <div class="monitor-screen">
+          <div style="color:var(--safe);font-size:6px">● AMAN</div>
+          <div style="opacity:0.5;font-size:5px">───────</div>
+          <div style="opacity:0.4;font-size:5px">AUTOCAD</div>
+        </div>
+        <div class="cpu-box"><div class="cpu-led"></div></div>
+      </div>
+      <div class="monitor-stand"></div>
+      <div class="monitor-base"></div>
+    </div>
+
+    <!-- Computer 2 - Warning (overheating) -->
+    <div class="computer-unit" style="left:22%" onclick="showInfo('warning-pc')">
+      <div class="monitor warning-unit" id="mon2">
+        <div class="monitor-screen">
+          <div style="color:var(--warning);font-size:6px;animation:flash 1s infinite">⚠ PANAS</div>
+          <div style="opacity:0.5;font-size:5px">───────</div>
+          <div style="opacity:0.4;font-size:5px">OVERLOAD</div>
+        </div>
+        <div class="cpu-box"><div class="cpu-led danger"></div></div>
+      </div>
+      <div class="monitor-stand"></div>
+      <div class="monitor-base"></div>
+      <!-- Float tip -->
+      <div class="float-tip warning" style="bottom:140%;left:50%;transform:translateX(-50%)">⚠ SUHU TINGGI 78°C</div>
+    </div>
+
+    <!-- Computer 3 - Safe -->
+    <div class="computer-unit" style="left:39%" onclick="showInfo('safe-pc')">
+      <div class="monitor" id="mon3">
+        <div class="monitor-screen">
+          <div style="color:var(--safe);font-size:6px">● AMAN</div>
+          <div style="opacity:0.5;font-size:5px">───────</div>
+          <div style="opacity:0.4;font-size:5px">AUTOCAD</div>
+        </div>
+        <div class="cpu-box"><div class="cpu-led"></div></div>
+      </div>
+      <div class="monitor-stand"></div>
+      <div class="monitor-base"></div>
+    </div>
+
+    <!-- Computer 4 - DANGER (electrical fault) -->
+    <div class="computer-unit" style="left:56%" onclick="showInfo('danger-pc')">
+      <div class="monitor danger-unit" id="mon4">
+        <div class="monitor-screen">
+          <div style="color:var(--danger);font-size:6px;animation:blinkFast 0.5s infinite">⛔ BAHAYA</div>
+          <div style="opacity:0.5;font-size:5px">───────</div>
+          <div style="opacity:0.4;font-size:5px">GRND FAULT</div>
+        </div>
+        <div class="cpu-box"><div class="cpu-led danger"></div></div>
+      </div>
+      <div class="monitor-stand"></div>
+      <div class="monitor-base"></div>
+      <!-- Float tip -->
+      <div class="float-tip danger" style="bottom:140%;left:50%;transform:translateX(-50%)">⛔ GROUNDING RUSAK!</div>
+    </div>
+
+    <!-- Computer 5 - Safe -->
+    <div class="computer-unit" style="left:73%" onclick="showInfo('safe-pc')">
+      <div class="monitor" id="mon5">
+        <div class="monitor-screen">
+          <div style="color:var(--safe);font-size:6px">● AMAN</div>
+          <div style="opacity:0.5;font-size:5px">───────</div>
+          <div style="opacity:0.4;font-size:5px">AUTOCAD</div>
+        </div>
+        <div class="cpu-box"><div class="cpu-led"></div></div>
+      </div>
+      <div class="monitor-stand"></div>
+      <div class="monitor-base"></div>
+    </div>
+
+    <!-- Power strip at bottom -->
+    <div id="power-strip" onclick="showInfo('power-strip')">
+      <div class="overload-label">⚡ KELEBIHAN BEBAN — 5 PERANGKAT / 1 STOP KONTAK</div>
+      <div class="socket"><div class="socket-hole"></div><div class="socket-hole"></div></div>
+      <div class="socket"><div class="socket-hole"></div><div class="socket-hole"></div></div>
+      <div class="socket"><div class="socket-hole"></div><div class="socket-hole"></div></div>
+      <div class="socket"><div class="socket-hole"></div><div class="socket-hole"></div></div>
+      <div class="socket"><div class="socket-hole"></div><div class="socket-hole"></div></div>
+      <div style="margin-left:auto;font-family:var(--font-mono);font-size:7px;color:var(--danger)">BAHAYA</div>
+    </div>
+
+    <!-- Exposed wire -->
+    <div id="exposed-wire" onclick="showInfo('exposed-wire')">
+      <div class="wire-path"></div>
+    </div>
+  </div>
+
+  <!-- AR Markers (auto-placed) -->
+  <div class="ar-marker danger" id="marker-danger" style="display:none;position:absolute"></div>
+  <div class="ar-marker warning" id="marker-warning" style="display:none;position:absolute"></div>
+</div>
+
+<!-- ===== SCAN OVERLAY ===== -->
+<div id="scan-overlay">
+  <div class="scan-line"></div>
+</div>
+
+<!-- ===== HUD FRAME ===== -->
+<div id="hud-frame">
+  <div class="corner tl"></div>
+  <div class="corner tr"></div>
+  <div class="corner bl"></div>
+  <div class="corner br"></div>
+</div>
+
+<!-- ===== TOP HUD ===== -->
+<div id="top-hud">
+  <div class="app-logo">
+    <div class="logo-icon">🛡️</div>
+    <div>
+      <div class="logo-text">SAFELAB</div>
+      <div class="logo-sub">WebAR · K3 Laboratorium DPIB</div>
+    </div>
+  </div>
+
+  <div class="hud-stats">
+    <div class="stat-box">
+      <div class="stat-val danger" id="stat-danger">2</div>
+      <div class="stat-label">Bahaya</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val warning" id="stat-warning">1</div>
+      <div class="stat-label">Waspada</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-val safe" id="stat-safe">3</div>
+      <div class="stat-label">Aman</div>
+    </div>
+  </div>
+
+  <div class="ar-status">
+    <div class="ar-dot"></div>
+    AR AKTIF
+  </div>
+</div>
+
+<!-- ===== INFO PANEL ===== -->
+<div id="info-panel">
+  <button id="close-panel" onclick="closePanel()">✕</button>
+  <div class="panel-header" id="panel-header">
+    <div class="risk-badge" id="panel-badge">EKSTREM</div>
+    <div class="panel-title" id="panel-title">Judul Bahaya</div>
+  </div>
+  <div class="panel-body" id="panel-body"></div>
+</div>
+
+<!-- ===== REGULATION TICKER ===== -->
+<div id="reg-ticker">
+  <div class="ticker-label">📋 REGULASI K3</div>
+  <div class="ticker-content">
+    <span class="ticker-item"><span>UU No.1/1970</span> — Keselamatan Kerja &nbsp;|</span>
+    <span class="ticker-item"><span>Permenaker No.12/2015</span> — K3 Listrik di Tempat Kerja &nbsp;|</span>
+    <span class="ticker-item"><span>PUIL 2011</span> — Persyaratan Umum Instalasi Listrik &nbsp;|</span>
+    <span class="ticker-item"><span>SNI 04-0225-2000</span> — Standar Instalasi Listrik &nbsp;|</span>
+    <span class="ticker-item"><span>Permendikbud No.24/2007</span> — Standar Sarana Prasarana Sekolah &nbsp;|</span>
+    <span class="ticker-item"><span>ISO 45001:2018</span> — Sistem Manajemen K3 &nbsp;|</span>
+    <span class="ticker-item"><span>UU No.1/1970</span> — Keselamatan Kerja &nbsp;|</span>
+    <span class="ticker-item"><span>Permenaker No.12/2015</span> — K3 Listrik di Tempat Kerja &nbsp;|</span>
+    <span class="ticker-item"><span>PUIL 2011</span> — Persyaratan Umum Instalasi Listrik &nbsp;|</span>
+    <span class="ticker-item"><span>SNI 04-0225-2000</span> — Standar Instalasi Listrik &nbsp;|</span>
+    <span class="ticker-item"><span>Permendikbud No.24/2007</span> — Standar Sarana Prasarana Sekolah &nbsp;|</span>
+    <span class="ticker-item"><span>ISO 45001:2018</span> — Sistem Manajemen K3 &nbsp;|</span>
+  </div>
+</div>
+
+<!-- ===== BOTTOM TOOLBAR ===== -->
+<div id="bottom-toolbar">
+  <div class="hazard-buttons">
+    <button class="hazard-btn danger" onclick="showInfo('danger-pc')">
+      <span class="btn-icon">⛔</span> Grounding Rusak
+    </button>
+    <button class="hazard-btn danger" onclick="showInfo('exposed-wire')">
+      <span class="btn-icon">⚡</span> Kabel Terkelupas
+    </button>
+    <button class="hazard-btn warning" onclick="showInfo('warning-pc')">
+      <span class="btn-icon">🌡️</span> Overheating
+    </button>
+    <button class="hazard-btn info" onclick="showInfo('power-strip')">
+      <span class="btn-icon">🔌</span> Stop Kontak Overload
+    </button>
+    <button class="hazard-btn info" onclick="showInfo('regulation')">
+      <span class="btn-icon">📋</span> Regulasi K3
+    </button>
+  </div>
+  <button class="scan-btn" onclick="runScan()">
+    <span>📡</span> SCAN AREA
+  </button>
+</div>
+
+<!-- ===== TOAST ===== -->
+<div id="toast"></div>
+
+<script>
+// ===== DATA =====
+const hazardData = {
+  'danger-pc': {
+    level: 'danger',
+    badge: '⛔ EKSTREM',
+    title: 'Grounding Tidak Berfungsi',
+    rows: [
+      ['Faktor', 'Peralatan (Equipment Factor)'],
+      ['Bahaya', 'Tegangan bocor mengalir ke bodi komputer — risiko tersengat arus listrik saat disentuh'],
+      ['Likelihood', '4 — Kemungkinan Tinggi'],
+      ['Severity', '5 — Sangat Kritis (Fatality)'],
+      ['Risk Level', 'EKSTREM (Nilai: 20/25)'],
+      ['Regulasi', 'PUIL 2011 Pasal 3.7 · Permenaker 12/2015 Pasal 5'],
+    ],
+    matrixPos: [3, 4], // [likelihood row, severity col] 0-indexed
+    controls: [
+      ['E1', 'Eliminasi — Segera nonaktifkan unit dan isolasi dari jaringan listrik'],
+      ['E2', 'Rekayasa Teknik — Perbaiki sistem grounding, pasang ELCB (Earth Leakage Circuit Breaker)'],
+      ['E3', 'Administratif — Tempel label "JANGAN DIGUNAKAN", catat dalam log kerusakan'],
+      ['E4', 'APD — Teknisi wajib menggunakan sarung tangan isolasi & sepatu anti-listrik saat perbaikan'],
+    ]
+  },
+  'exposed-wire': {
+    level: 'danger',
+    badge: '⛔ TINGGI',
+    title: 'Kabel Terkelupas / Terbuka',
+    rows: [
+      ['Faktor', 'Peralatan & Lingkungan'],
+      ['Bahaya', 'Konduktor bertegangan terbuka — menyebabkan tersengat arus, luka bakar, kebakaran'],
+      ['Likelihood', '4 — Kemungkinan Tinggi'],
+      ['Severity', '4 — Kritis'],
+      ['Risk Level', 'TINGGI (Nilai: 16/25)'],
+      ['Regulasi', 'UU No.1/1970 Pasal 2 · SNI 04-0225-2000'],
+    ],
+    matrixPos: [3, 3],
+    controls: [
+      ['E1', 'Eliminasi — Lepas kabel dari sumber listrik segera'],
+      ['E2', 'Substitusi — Ganti kabel dengan kabel berstandar SNI, rating arus sesuai'],
+      ['E3', 'Rekayasa — Pasang kabel duct/conduit, gunakan cable tie untuk rapi dan aman'],
+      ['E4', 'Administratif — SOP perawatan kabel berkala, pelaporan kerusakan segera'],
+    ]
+  },
+  'warning-pc': {
+    level: 'warning',
+    badge: '⚠ SEDANG',
+    title: 'Overheating Unit Komputer',
+    rows: [
+      ['Faktor', 'Peralatan & Lingkungan (Ventilasi Kurang)'],
+      ['Bahaya', 'Komponen terbakar, kerusakan data, potensi kebakaran perangkat keras'],
+      ['Likelihood', '3 — Kemungkinan Sedang'],
+      ['Severity', '3 — Sedang'],
+      ['Risk Level', 'SEDANG (Nilai: 9/25)'],
+      ['Regulasi', 'Permendikbud 24/2007 · ISO 45001:2018 Kl. 8.1'],
+    ],
+    matrixPos: [2, 2],
+    controls: [
+      ['E1', 'Rekayasa — Perbaiki ventilasi CPU, bersihkan debu dari kipas dan heatsink secara rutin'],
+      ['E2', 'Rekayasa — Pastikan suhu ruangan AC terjaga di 20–24°C'],
+      ['E3', 'Administratif — Jadwalkan maintenance berkala tiap 3 bulan, catat suhu operasional'],
+      ['E4', 'Monitoring — Pasang software monitoring suhu (HWMonitor) di setiap unit'],
+    ]
+  },
+  'power-strip': {
+    level: 'danger',
+    badge: '⛔ TINGGI',
+    title: 'Stop Kontak Kelebihan Beban',
+    rows: [
+      ['Faktor', 'Manusia & Peralatan (Unsafe Condition)'],
+      ['Bahaya', 'Arus berlebih → panas → isolasi meleleh → kebakaran, tersengat arus'],
+      ['Likelihood', '5 — Hampir Pasti'],
+      ['Severity', '4 — Kritis'],
+      ['Risk Level', 'TINGGI (Nilai: 20/25)'],
+      ['Regulasi', 'PUIL 2011 · Permenaker 12/2015 Pasal 7'],
+    ],
+    matrixPos: [4, 3],
+    controls: [
+      ['E1', 'Eliminasi — Kurangi beban per stop kontak, maks 2 perangkat per sirkuit'],
+      ['E2', 'Rekayasa — Instalasi panel distribusi (sub-panel) khusus lab dengan MCB per meja'],
+      ['E3', 'Rekayasa — Pasang circuit breaker dengan rating ampere sesuai total beban'],
+      ['E4', 'Administratif — Larang penggunaan stop kontak extender tanpa seizin teknisi'],
+    ]
+  },
+  'regulation': {
+    level: 'info',
+    badge: '📋 REGULASI',
+    title: 'Kerangka Hukum K3 Lab',
+    rows: [
+      ['UU No.1/1970', 'Keselamatan Kerja — Dasar hukum K3 nasional, wajib untuk semua tempat kerja'],
+      ['Permenaker 12/2015', 'K3 Listrik di Tempat Kerja — Inspeksi & sertifikasi instalasi listrik'],
+      ['PUIL 2011', 'Persyaratan Umum Instalasi Listrik — Standar teknis instalasi'],
+      ['SNI 04-0225', 'Standar kabel dan peralatan listrik bermutu & aman'],
+      ['Permendikbud 24/2007', 'Standar sarana lab sekolah yang aman dan layak'],
+      ['ISO 45001:2018', 'Sistem Manajemen K3 internasional — Plan-Do-Check-Act'],
+    ],
+    matrixPos: null,
+    controls: [
+      ['01', 'Setiap lab wajib memiliki dokumen IBPR (Identifikasi Bahaya, Penilaian & Pengendalian Risiko)'],
+      ['02', 'Instalasi listrik wajib diperiksa minimal 1x per tahun oleh teknisi bersertifikat'],
+      ['03', 'Seluruh pengguna lab (guru & siswa) wajib mendapat pembinaan K3 dasar'],
+      ['04', 'Tersedia jalur evakuasi, APAR (Alat Pemadam Api Ringan), dan kotak P3K di lab'],
+    ]
+  },
+  'safe-pc': {
+    level: 'safe',
+    badge: '✅ AMAN',
+    title: 'Unit Komputer — Kondisi Normal',
+    rows: [
+      ['Status', 'Aman — Tidak terdeteksi potensi bahaya aktif'],
+      ['Grounding', 'Terpasang dan berfungsi normal'],
+      ['Suhu CPU', '42°C — Dalam batas normal (< 70°C)'],
+      ['Kabel', 'Terlindungi, tidak ada kerusakan fisik'],
+      ['Risk Level', 'RENDAH (Nilai: 2/25)'],
+    ],
+    matrixPos: [0, 1],
+    controls: [
+      ['✔', 'Lanjutkan pemeliharaan rutin setiap 3 bulan'],
+      ['✔', 'Pastikan grounding tetap terhubung saat berpindah posisi perangkat'],
+      ['✔', 'Catat riwayat pemeliharaan dalam logbook laboratorium'],
+      ['✔', 'Laporkan segera jika ada perubahan suara atau bau tidak wajar dari unit'],
+    ]
+  }
+};
+
+// Risk matrix template
+function buildMatrix(activePos) {
+  const cells = [
+    // Row: likelihood 5→1 (top to bottom), Col: severity 1→5 (left to right)
+    // [likelihood=5] Catastrophic row
+    ['extreme','extreme','extreme','extreme','extreme'],
+    // [likelihood=4]
+    ['high','high','extreme','extreme','extreme'],
+    // [likelihood=3]
+    ['medium','medium','high','high','extreme'],
+    // [likelihood=2]
+    ['low','low','medium','high','high'],
+    // [likelihood=1]
+    ['low','low','low','medium','medium'],
+  ];
+
+  let html = `
+    <div style="margin-top:10px;">
+      <div style="font-family:var(--font-mono);font-size:9px;color:rgba(200,220,255,0.5);margin-bottom:4px;text-align:center;letter-spacing:1px;">MATRIKS RISIKO (Likelihood × Severity)</div>
+      <div class="matrix-labels"><span>S1</span><span>S2</span><span>S3</span><span>S4</span><span>S5</span></div>
+      <div class="risk-matrix">`;
+
+  cells.forEach((row, ri) => {
+    row.forEach((cell, ci) => {
+      const isActive = activePos && activePos[0] === (4-ri) && activePos[1] === ci;
+      html += `<div class="rm-cell ${cell} ${isActive?'active':''}"></div>`;
+    });
+  });
+
+  html += `</div>
+      <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
+        <span style="font-family:var(--font-mono);font-size:8px;color:rgba(0,229,160,0.7)">■ Rendah</span>
+        <span style="font-family:var(--font-mono);font-size:8px;color:rgba(255,184,0,0.8)">■ Sedang</span>
+        <span style="font-family:var(--font-mono);font-size:8px;color:rgba(255,130,0,0.8)">■ Tinggi</span>
+        <span style="font-family:var(--font-mono);font-size:8px;color:rgba(255,45,45,0.9)">■ Ekstrem</span>
+      </div>
+    </div>`;
+  return html;
+}
+
+// ===== SHOW INFO =====
+function showInfo(key) {
+  const d = hazardData[key];
+  if (!d) return;
+
+  const panel = document.getElementById('info-panel');
+  const header = document.getElementById('panel-header');
+  const badge = document.getElementById('panel-badge');
+  const title = document.getElementById('panel-title');
+  const body = document.getElementById('panel-body');
+
+  // Set header
+  header.className = 'panel-header ' + (d.level === 'info' ? '' : d.level);
+  badge.className = 'risk-badge ' + (d.level === 'info' ? 'info' : d.level);
+  badge.textContent = d.badge;
+  title.textContent = d.title;
+
+  // Build body
+  let html = '';
+
+  // Info rows
+  d.rows.forEach(([label, val]) => {
+    html += `<div class="info-row">
+      <div class="info-label">${label}</div>
+      <div class="info-value">${val}</div>
+    </div>`;
+  });
+
+  // Matrix
+  if (d.matrixPos) {
+    html += buildMatrix(d.matrixPos);
+  }
+
+  // Controls
+  html += `<div class="controls-list" style="margin-top:14px;">
+    <div style="font-family:var(--font-mono);font-size:9px;color:var(--info);letter-spacing:1px;margin-bottom:6px;">HIERARKI PENGENDALIAN</div>`;
+
+  d.controls.forEach(([num, text]) => {
+    html += `<div class="control-item">
+      <div class="control-num">${num}</div>
+      <div class="control-text">${text}</div>
+    </div>`;
+  });
+  html += `</div>`;
+
+  body.innerHTML = html;
+  panel.className = 'visible';
+  document.getElementById('info-panel').style.display = 'block';
+
+  // Spawn sparks for danger items
+  if (d.level === 'danger') spawnSparks();
+}
+
+function closePanel() {
+  document.getElementById('info-panel').style.display = 'none';
+}
+
+// ===== SCAN ANIMATION =====
+function runScan() {
+  const overlay = document.getElementById('scan-overlay');
+  overlay.classList.add('scanning');
+  showToast('📡 Memindai area lab... Mendeteksi potensi bahaya K3...');
+
+  setTimeout(() => {
+    overlay.classList.remove('scanning');
+    showToast('✅ Scan selesai — 2 bahaya EKSTREM terdeteksi!');
+  }, 1600);
+}
+
+// ===== SPARKS =====
+function spawnSparks() {
+  const pc4 = document.getElementById('mon4');
+  if (!pc4) return;
+  const rect = pc4.getBoundingClientRect();
+
+  for (let i = 0; i < 8; i++) {
+    const spark = document.createElement('div');
+    spark.className = 'spark';
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 30 + Math.random() * 40;
+    spark.style.setProperty('--tx', Math.cos(angle) * dist + 'px');
+    spark.style.setProperty('--ty', Math.sin(angle) * dist + 'px');
+    spark.style.setProperty('--dur', (0.4 + Math.random() * 0.6) + 's');
+    spark.style.left = (rect.left + rect.width/2) + 'px';
+    spark.style.top = (rect.top + rect.height/2) + 'px';
+    spark.style.position = 'fixed';
+    spark.style.zIndex = '25';
+    document.body.appendChild(spark);
+    setTimeout(() => spark.remove(), 1000);
+  }
+}
+
+// ===== TOAST =====
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3000);
+}
+
+// ===== START AR =====
+function startAR() {
+  document.getElementById('intro-screen').classList.add('hidden');
+  setTimeout(() => {
+    document.getElementById('intro-screen').style.display = 'none';
+    showToast('🛡️ SAFELAB AR aktif — klik objek di lab untuk deteksi bahaya K3');
+    setTimeout(runScan, 800);
+  }, 800);
+}
+
+// Periodic spark on danger unit
+setInterval(() => {
+  if (document.getElementById('intro-screen').style.display === 'none') {
+    spawnSparks();
+  }
+}, 3000);
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closePanel();
+  if (e.key === 's' || e.key === 'S') runScan();
+});
+</script>
+</body>
+</html>
